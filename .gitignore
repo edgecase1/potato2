@@ -7,3 +7,7 @@ toybox-x86_64
 solutions/
 src/openssl-3.0.13.tar.gz
 src/openssl-3.0.13
+toybox
+toybox32
+toybox64
+

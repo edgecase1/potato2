@@ -13,9 +13,10 @@ RUN groupadd -g 22222 potato
 WORKDIR /app
 COPY --from=builder /build/potato .
 #COPY --from=builder rootfs .
-COPY --chmod=0640 userlist .
+COPY --chmod=0640 src/userlist .
 COPY res /app/res
-RUN curl -o /app/toybox "https://landley.net/bin/toybox/latest/toybox-x86_64" && chmod +x /app/toybox
+#RUN curl -o /app/toybox "https://landley.net/bin/toybox/latest/toybox-x86_64" && chmod +x /app/toybox
+COPY --from=builder /build/toybox64 /app/toybox
 
 EXPOSE 222
 ENTRYPOINT ["./potato"]

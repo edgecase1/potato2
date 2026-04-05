@@ -51,10 +51,10 @@ LINKER_FLAGS_32         :=    -Lopenssl-${OPENSSL_VERSION} $(LINKER_FLAGS)
 
 all: potato potato32
 
-potato: $(CFILES) $(HEADERS)
+potato: $(CFILES) $(HEADERS) toybox64
 	gcc $(CCOPTS_64BIT_STACK_EXEC) $(CFILES) $(LINKER_FLAGS) -o $@
 
-potato32: openssl-${OPENSSL_VERSION}/libcrypto.a $(CFILES) $(HEADERS)
+potato32: openssl-${OPENSSL_VERSION}/libcrypto.a $(CFILES) $(HEADERS) toybox32
 	gcc $(CCOPTS_32BIT_STACK_EXEC) $(CFILES) $(LINKER_FLAGS_32) -o $@
 
 # build the open ssl crypto lib as static libary w/o loading shared objects    
@@ -76,3 +76,14 @@ clean:
 
 clobber:
 	rm -rf potato potato32 openssl-${OPENSSL_VERSION}.tar.gz openssl-${OPENSSL_VERSION}
+
+toybox64:
+	curl -o toybox64 "https://landley.net/bin/toybox/latest/toybox-x86_64" && chmod +x toybox64
+
+toybox32:
+	curl -o toybox32 "https://landley.net/bin/toybox/latest/toybox-i686" && chmod +x toybox32
+
+install: potato potato32
+	chown root ./potato ./potato32
+	chmod u+s ./potato ./potato32
+	setcap cap_sys_ptrace+eip $(readlink -f $(which python))
