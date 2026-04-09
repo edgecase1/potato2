@@ -13,7 +13,7 @@
 #include "session.h"
 
 void
-shell(t_user* user)
+runr(t_user* user)
 {
     t_runr_args arg;
     pid_t pid = -1;
@@ -36,6 +36,83 @@ shell(t_user* user)
     printf("child pid is %d\n", pid);
     waitpid(pid, NULL, 0);
     printf("child died\n");
+}
+
+void
+shell(t_user* user)
+{
+    fprintf(stdout, "starting shell '%s'. Name '%s' User ID %d, home '%s' ...\n", 
+       	     user->shell, 
+       	     user->name,
+       	     user->id, 
+       	     user->home); 
+    fflush(stdout);
+    fprintf(stderr, "drop groups\n");
+    // remove all groups
+    if(setgroups(0, NULL) < 0) {
+         fprintf(stderr, "can't remove groups."); 
+         return; 
+    }; 
+
+    if(setresgid(user->gid,
+                 user->gid,
+		 user->gid) < 0)
+    {
+         fprintf(stderr, "can't resuid."); 
+         return; 
+    }
+
+    if(setresuid(user->id,
+                 user->id,
+		 user->id) < 0)
+    {
+         fprintf(stderr, "can't resuid."); 
+         return; 
+    }
+
+    printf("shelling\n");
+        
+    char *args[64];
+    char line[255];
+
+    while (1) {
+        printf("myshell> ");
+        fflush(stdout);
+
+        // Read input
+        if (!fgets(line, 255, stdin)) break;
+
+        // Remove newline
+        line[strcspn(line, "\n")] = 0;
+
+        // Exit condition
+        if (strcmp(line, "exit") == 0) break;
+
+        // Split input into arguments
+        int i = 0;
+        char *token = strtok(line, " ");
+        while (token != NULL) {
+            args[i++] = token;
+            token = strtok(NULL, " ");
+        }
+        args[i] = NULL;
+
+        // Create child process
+        pid_t pid = fork();
+        if (pid == 0) {
+            // Child executes command
+            if (execvp(args[0], args) < 0) {
+                perror("exec failed");
+            }
+            // return
+        } else if (pid > 0) {
+            // Parent waits
+            wait(NULL);
+        } else {
+            perror("fork failed");
+        }
+    }
+    printf("Exiting shell...\n");
 }
 
 int create_user(char* input_username, char* input_password)
