@@ -15,9 +15,25 @@
      const terminal = document.getElementById('terminal');
      const commandInput = document.getElementById('commandInput');
 
+     const ws = new WebSocket("ws://localhost/ws");
+     ws.onopen = () => {
+         console.log("Connected to WebSocket server!");
+         ws.send("id"); // send a message immediately
+     };
+     ws.onmessage = (event) => {
+         console.log(">", event.data);
+     };
+     ws.onclose = () => {
+         console.log("WebSocket connection closed");
+     };
+     ws.onerror = (err) => {
+         console.error("WebSocket error:", err);
+     };
+
      commandInput.addEventListener('keydown', function (e) {
          if (e.key === 'Enter') {
              e.preventDefault();
+	     //ws.send(commandInput.value);
              fetch('/api/run', { 
                method: 'POST',
                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -42,17 +58,13 @@
     });
 
     window.onload = function recoverLastWindow() { 
-         const window1 = localStorage.getItem('window');
-         if(window1 == "command")
-	 {
-	     fetch('/api/status').then(() => {
-                   console.log("command executed successfully");
-               })
-               .catch(err => {
-                    window.location.replace("/login");
-		    console.log("error executing command");
-               });
-	 }
+	fetch('/api/status').then(() => {
+                  console.log("command executed successfully");
+              })
+              .catch(err => {
+                   window.location.replace("/login");
+	           console.log("error executing command");
+              });
     }
   </script>
 </body>
