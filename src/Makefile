@@ -8,6 +8,7 @@ CFILES                :=    \
      func.c                 \
      runr.c                 \
      http_server.c          \
+     ws_server.c            \
      console_server.c       \
      session.c
 
@@ -20,6 +21,7 @@ HEADERS                :=   \
     session.h               \
     sock.h                  \
     user.h                  \
+    ws_server.h             \
     userlist.h
 
 # OPENSSL Version to link 32bit binary against

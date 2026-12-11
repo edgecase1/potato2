@@ -13,11 +13,13 @@
 #include <openssl/sha.h>
 #include <openssl/evp.h>
 #include <openssl/buffer.h>
+#include <errno.h>
 
 #define PORT 80
 #define BUF_SIZE 4096
 #define LEN_SESSION 16
 
+#include "ws_server.h"
 #include "func.h"
 #include "logger.h"
 
@@ -293,90 +295,190 @@ auth_or_forbidden(int client_sock, char* buffer)
     }
 }
 
+void http_respond(int fd, const char *status, const char *ctype, const char *body)
+{
+    char hdr[256];
+    size_t blen = strlen(body);
+    int n = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+        status, ctype, blen);
+    send_all(fd, hdr, (size_t)n);
+    send_all(fd, body, blen);
+}
+
+#define MAX_HEADER 8192
 
 void* 
 handle_http_client(void *arg) {
     int client_sock = *(int *)arg;
     size_t size = 0;
-    free(arg);
+    char req[8192 + 1];
+    size_t used = 0;
+    //free(arg);
 
-    char buffer[BUF_SIZE] = {0};
-    read(client_sock, buffer, BUF_SIZE - 1); // maybe too small
+    //char buffer[BUF_SIZE] = {0};
+    //read(client_sock, buffer, BUF_SIZE - 1); // maybe too small
+    /* Read until end of headers. */
+    for (;;) {
+        if (used == 8192) {
+            http_respond(client_sock, "431 Request Header Fields Too Large", "text/plain", "Too large\n");
+            goto done;
+        }
+        ssize_t n = recv(client_sock, req + used, MAX_HEADER - used, 0);
+        if (n < 0 && errno == 4) continue;  //EINTR=4
+        if (n <= 0) goto done;
+        used += (size_t)n;
+        req[used] = '\0';
+        if (strstr(req, "\r\n\r\n")) break;
+    }
 
     //parse_header("Sec-WebSocket-Key");
 
-    char method[8], path[128];
-    sscanf(buffer, "%s %s", method, path);
+    //char method[8], path[128];
+    //sscanf(buffer, "%s %s", method, path);
+    char method[16], path[1024];
+    if (sscanf(req, "%15s %1023s", method, path) != 2) {
+        http_respond(client_sock, "400 Bad Request", "text/plain", "Bad request\n");
+        goto done;
+    }
+    char *q = strchr(path, '?');
+    if (q) *q = '\0';
     fprintf(stderr, "method: '%s' path '%s'\n",
 		    method,
 		    path);
 
     if(strcmp(method, "GET")==0)
     {
-	if (strcmp(path, "/") == 0)
-	{	
+	    if (strcmp(path, "/") == 0)  // match location
+	    {	
             LOG("GET index");
             char *file_contents = read_file("res/index.html", &size);
             send(client_sock, file_contents, strlen(file_contents), 0);
             close(client_sock);
             return NULL;
         }
-	else if (strcmp(path, "/ws") == 0)
-	{
-            LOG("WS /ws");
-	    response_ws(client_sock, buffer);
-            return NULL;
+	    else if (strcmp(path, "/ws") == 0)
+	    {
+            //LOG("WS /ws");
+	        //response_ws(client_sock, buffer);
+            //return NULL;
+            if (ws_handshake(client_sock, req) == 0) 
+            {
+                printf("[fd %d] websocket opened\n", client_sock);
+                fflush(stdout);
+                ws_loop(client_sock);
+                printf("[fd %d] websocket closed\n", client_sock);
+                fflush(stdout);
+            }
         }
-	else if (strcmp(path, "/login") == 0)
-	{
+        else if (strcmp(path, "/login") == 0)
+	    {
             LOG("GET /login");
             char *file_contents = read_file("res/login.html", &size);
             send(client_sock, file_contents, strlen(file_contents), 0);
             close(client_sock);
             return NULL;
         }
-	else if (strcmp(path, "/run") == 0)
-	{
-            LOG("GET /run");
-            char *file_contents = read_file("res/run.html", &size);
-            send(client_sock, file_contents, strlen(file_contents), 0);
-            close(client_sock);
-            return NULL;
-	}
-	else if (strcmp(path, "/api/status") == 0)
-	{
-            LOG("GET /status");
-	    if(!auth_or_forbidden(client_sock, buffer))
-		    return NULL;
-	    
-            send(client_sock, "ok", 2, 0);
-            close(client_sock);
-            return NULL;
-	}
-
+        else if (strcmp(path, "/run") == 0)
+        {
+                LOG("GET /run");
+                char *file_contents = read_file("res/run_ws.html", &size);
+                send(client_sock, file_contents, strlen(file_contents), 0);
+                close(client_sock);
+                return NULL;
+        }
+        else if (strcmp(path, "/api/status") == 0)
+        {
+                LOG("GET /status");
+            if(!auth_or_forbidden(client_sock, req))
+                return NULL;
+            
+                send(client_sock, "ok", 2, 0);
+                close(client_sock);
+                return NULL;
+        } 
+        else // no matching location
+        {  
+            http_respond(client_sock, "404 Not Found", "text/plain", "Not found\n");
+        }
     }
     else if(strcmp(method, "POST")==0)
     {
-        char *body = strstr(buffer, "\r\n\r\n");
+        char *body = strstr(req, "\r\n\r\n");
         if (body) body += 4;
 
         if (strcmp(path, "/api/login") == 0 && strcmp(method, "POST") == 0) {
             handle_login(client_sock, body);
             return NULL;
-        } else if (strcmp(path, "/api/run") == 0 && strcmp(method, "POST") == 0) {
-	    if(auth_or_forbidden(client_sock, buffer))
+        } 
+        else if (strcmp(path, "/api/run") == 0 && strcmp(method, "POST") == 0) 
+        {
+	        if(auth_or_forbidden(client_sock, req))
+            {
             	handle_run(client_sock, body);
+            }
             return NULL;
         }
     }
-
-    // not found, no route
-    LOG("not found");
-    char *resp = "HTTP/1.1 404 Not Found\r\n\r\n";
-    send(client_sock, resp, strlen(resp), 0);
+    else // no matchin method
+    {
+        // not found, no route
+        LOG("not found");
+        char *resp = "HTTP/1.1 404 Not Found\r\n\r\n";
+        send(client_sock, resp, strlen(resp), 0);
+        close(client_sock);
+        return NULL;   
+    }
+done:
     close(client_sock);
     return NULL;
 }
+
+void
+handle_forked(int server_fd, int new_socket)
+{
+    int pid;
+    pid = fork();
+    if(pid < 0) {
+        printf("fork error");
+        return;
+    } else if (pid == 0) { // child
+        puts("new child");
+        // redirect stdin/stdout/stderr to the socket
+        close(server_fd);
+        //dup2(*new_socket, STDIN_FILENO);
+        //dup2(*new_socket, STDOUT_FILENO);
+        //dup2(*new_socket, STDERR_FILENO);
+        //close(*new_socket);
+        int *pclient = malloc(sizeof(int));
+        *pclient = new_socket;
+        handle_http_client(pclient);
+        //handle_conn_func();
+        //fclose(stdin);
+        //fclose(stdout);
+        //fclose(stderr);
+        //shutdown(new_socket, SHUT_WR);
+        //close(new_socket);
+        exit(0);
+    } else { // parent 
+        close(new_socket);
+        // Optionally, clean up zombie processes
+        while (waitpid(-1, NULL, WNOHANG) > 0);
+    }
+	
+}
+
+void
+handle_threaded(int *new_socket)
+{
+    int *pclient = malloc(sizeof(int));
+    *pclient = *new_socket;
+    pthread_t t;
+    pthread_create(&t, NULL, handle_http_client, pclient);
+    pthread_detach(t);
+}
+
+
 
 void *
 http_server(void *arg) {
@@ -400,12 +502,11 @@ http_server(void *arg) {
 
     while (1) {
         new_socket = accept(server_fd, (struct sockaddr *)&address, &addrlen);
-        int *pclient = malloc(sizeof(int));
-        *pclient = new_socket;
-        pthread_t t;
-        pthread_create(&t, NULL, handle_http_client, pclient);
-        pthread_detach(t);
+        handle_threaded(&new_socket);
+        //handle_forked(server_fd, new_socket);
     }
+    //shutdown(server_fd);
+    //close(server_fd);
 }
 
 int 
@@ -420,3 +521,4 @@ http_server2(void (*handle_conn_func)())
     //handle_client();
     handle_conn_func();
 }
+

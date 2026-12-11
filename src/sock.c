@@ -50,28 +50,28 @@ int start_server(void (*handle_conn_func)()) // returns the listening socket
 
     while(client_fd = next_client()) // command line loop
     {
-	pid = fork();
-        if(pid < 0) {
-            printf("fork error");
-            break;
-        } else if (pid == 0) { // child
-            // redirect stdin/stdout/stderr to the socket
-            close(server_fd);
-	        dup2(client_fd, STDIN_FILENO);
-            dup2(client_fd, STDOUT_FILENO);
-            dup2(client_fd, STDERR_FILENO);
-            close(client_fd);
+        pid = fork();
+            if(pid < 0) {
+                printf("fork error");
+                break;
+            } else if (pid == 0) { // child
+                // redirect stdin/stdout/stderr to the socket
+                close(server_fd);
+                dup2(client_fd, STDIN_FILENO);
+                dup2(client_fd, STDOUT_FILENO);
+                dup2(client_fd, STDERR_FILENO);
+                close(client_fd);
 
-            handle_conn_func();
-	    fclose(stdin);
-	    fclose(stdout);
-	    fclose(stderr);
-	    exit(0);
-        } else { // parent 
-            close(client_fd);
-	}
-	// Optionally, clean up zombie processes
-        while (waitpid(-1, NULL, WNOHANG) > 0);
+                handle_conn_func();
+            fclose(stdin);
+            fclose(stdout);
+            fclose(stderr);
+            exit(0);
+            } else { // parent 
+                close(client_fd);
+        }
+        // Optionally, clean up zombie processes
+            while (waitpid(-1, NULL, WNOHANG) > 0);
     }
 
     return server_fd;
