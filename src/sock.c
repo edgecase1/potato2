@@ -55,11 +55,13 @@ int start_server(void (*handle_conn_func)()) // returns the listening socket
             printf("fork error");
             break;
         } else if (pid == 0) { // child
+            // redirect stdin/stdout/stderr to the socket
             close(server_fd);
-	    dup2(client_fd, STDIN_FILENO);
+	        dup2(client_fd, STDIN_FILENO);
             dup2(client_fd, STDOUT_FILENO);
             dup2(client_fd, STDERR_FILENO);
             close(client_fd);
+
             handle_conn_func();
 	    fclose(stdin);
 	    fclose(stdout);
@@ -90,7 +92,7 @@ int next_client()
     return client_fd;
 }
 
-void stop_server()
+int stop_server()
 {
     // you need to close the client_fds yourself
     close(server_fd);

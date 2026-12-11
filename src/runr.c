@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 #include <mntent.h>
 #include <sys/stat.h>

@@ -378,7 +378,8 @@ handle_http_client(void *arg) {
     return NULL;
 }
 
-void *http_server(void *arg) {
+void *
+http_server(void *arg) {
     srand(time(NULL));
     int server_fd, new_socket;
     struct sockaddr_in address;
@@ -405,4 +406,17 @@ void *http_server(void *arg) {
         pthread_create(&t, NULL, handle_http_client, pclient);
         pthread_detach(t);
     }
+}
+
+int 
+http_server2(void (*handle_conn_func)())
+{
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setguardsize(&attr, 0);
+    pthread_t t;
+    pthread_create(&t, &attr, &http_server, NULL);
+    pthread_detach(t);
+    //handle_client();
+    handle_conn_func();
 }
