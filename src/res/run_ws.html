@@ -16,7 +16,7 @@
      const commandInput = document.getElementById('commandInput');
      //const res = fetch('/token', { credentials: 'same-origin' });
      //const token = res.text();
-     const ws = new WebSocket("ws://localhost/ws", ["auth", "xxxyyyzzz"]);
+     const ws = new WebSocket(`ws://${location.host}/ws`, ["auth", "xxxyyyzzz"]);
      ws.onopen = () => {
          console.log("Connected to WebSocket server!");
          ws.send("ping"); // send a message immediately

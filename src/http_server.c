@@ -160,10 +160,10 @@ void handle_login(int client_sock, const char *body) {
         char response[256];
         snprintf(response,
 		 sizeof(response),
-                 "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nSet-Cookie: session=%s\r\n\r\nauthentication successful", 
+            "200 OK\r\nSet-Cookie: session=%s; Path=/; HttpOnly; ", 
 		 tmp_session->session_id);
-	LOG("sending response");
-        send(client_sock, response, strlen(response), 0);
+        http_respond(client_sock, response, "text/plain", "authentication successful\n");
+        //send(client_sock, response, strlen(response), 0);
     } else {
         char *resp = "HTTP/1.1 401 Unauthorized\r\n\r\nAuth failed";
         send(client_sock, resp, strlen(resp), 0);
@@ -187,7 +187,7 @@ header_value(char *c, const char *name, char* out, size_t out_sz)
             size_t n = strcspn(c, ";\r\n");    // pos of the termination symbols
             if (n >= out_sz)
 		    n = out_sz - 1;
-            fprintf(stderr, "value found %s\n", out);
+            //fprintf(stderr, "value found %s\n", out);
             memcpy(out, c, n);                 // copy the value
             out[n] = 0;                        // terminate the value with a \0
             return 0;                          // SUCCESS
@@ -295,7 +295,8 @@ auth_or_forbidden(int client_sock, char* buffer)
     }
 }
 
-void http_respond(int fd, const char *status, const char *ctype, const char *body)
+void 
+http_respond(int fd, const char *status, const char *ctype, const char *body)
 {
     char hdr[256];
     size_t blen = strlen(body);
@@ -343,7 +344,7 @@ handle_http_client(void *arg) {
     }
     char *q = strchr(path, '?');
     if (q) *q = '\0';
-    fprintf(stderr, "method: '%s' path '%s'\n",
+        fprintf(stderr, "method '%s' path '%s'\n",
 		    method,
 		    path);
 
@@ -353,8 +354,7 @@ handle_http_client(void *arg) {
 	    {	
             LOG("GET index");
             char *file_contents = read_file("res/index.html", &size);
-            send(client_sock, file_contents, strlen(file_contents), 0);
-            close(client_sock);
+            http_respond(client_sock, "200 OK", "text/html", file_contents);
             return NULL;
         }
 	    else if (strcmp(path, "/ws") == 0)
@@ -362,6 +362,8 @@ handle_http_client(void *arg) {
             //LOG("WS /ws");
 	        //response_ws(client_sock, buffer);
             //return NULL;
+            if(!auth_or_forbidden(client_sock, req))
+                return NULL;
             if (ws_handshake(client_sock, req) == 0) 
             {
                 printf("[fd %d] websocket opened\n", client_sock);
@@ -375,27 +377,27 @@ handle_http_client(void *arg) {
 	    {
             LOG("GET /login");
             char *file_contents = read_file("res/login.html", &size);
-            send(client_sock, file_contents, strlen(file_contents), 0);
-            close(client_sock);
+            http_respond(client_sock, "200 OK", "text/html", file_contents);
             return NULL;
         }
         else if (strcmp(path, "/run") == 0)
         {
-                LOG("GET /run");
-                char *file_contents = read_file("res/run_ws.html", &size);
-                send(client_sock, file_contents, strlen(file_contents), 0);
-                close(client_sock);
-                return NULL;
+            LOG("GET /run");
+            char *file_contents = read_file("res/run_ws.html", &size);
+            http_respond(client_sock, "200 OK", "text/html", file_contents);
+            return NULL;
         }
         else if (strcmp(path, "/api/status") == 0)
         {
-                LOG("GET /status");
+            LOG("GET /status");
             if(!auth_or_forbidden(client_sock, req))
                 return NULL;
             
-                send(client_sock, "ok", 2, 0);
-                close(client_sock);
-                return NULL;
+            //send(client_sock, "ok", 2, 0);
+            //close(client_sock);
+            http_respond(client_sock, "200 OK", "text/html", "ok");
+            
+            return NULL;
         } 
         else // no matching location
         {  
@@ -407,7 +409,7 @@ handle_http_client(void *arg) {
         char *body = strstr(req, "\r\n\r\n");
         if (body) body += 4;
 
-        if (strcmp(path, "/api/login") == 0 && strcmp(method, "POST") == 0) {
+        if (strcmp(path, "/login") == 0 && strcmp(method, "POST") == 0) {
             handle_login(client_sock, body);
             return NULL;
         } 
