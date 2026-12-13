@@ -34,43 +34,45 @@
      };
 
      commandInput.addEventListener('keydown', function (e) {
-         if (e.key === 'Enter') {
-             e.preventDefault();
-	         ws.send("cmd=" + commandInput.value);
-         }
-            /*
-         fetch('/api/run', { 
-               method: 'POST',
-               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-               body: "command=" + commandInput.value
-	     }).then(res => { 
-                 console.log(res.status);
-		 if(res.status == 403) {
-	             console.log("forbidden")
-	             window.location.replace("/login");
-		 } else if(res.status == 200) {
-                     console.log("command executed successfully");
-                     return res.text();
-		 } else {
-	             console.error("undefined error")
-		 }
-	     }).then(text => {
-                     return terminal.textContent = text;
-             }).catch(err => {
-                   console.error("error executing command");
-	     });
-	    }*/
-    });
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                ws.send("cmd=" + commandInput.value);
+            }
+        });
 
-    window.onload = function recoverLastWindow() { 
-	fetch('/api/status').then(() => {
-                  console.log("command executed successfully");
-              })
-              .catch(err => {
-                   window.location.replace("/login");
-	           console.log("error executing command");
-              });
-    }
+     window.onload = function recoverLastWindow() { 
+     fetch('/api/status').then(() => {
+                console.log("command executed successfully");
+            })
+            .catch(err => {  // redirect if not authenticated
+                console.log("error executing command");
+                window.location.replace("/login");
+            });
+     }
+    
+    /*
+        fetch('/api/run', { 
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: "command=" + commandInput.value
+        }).then(res => { 
+                console.log(res.status);
+        if(res.status == 403) {
+                console.log("forbidden")
+                window.location.replace("/login");
+        } else if(res.status == 200) {
+                    console.log("command executed successfully");
+                    return res.text();
+        } else {
+                console.error("undefined error")
+        }
+        }).then(text => {
+                    return terminal.textContent = text;
+            }).catch(err => {
+                console.error("error executing command");
+        });
+    }*/
+
   </script>
 </body>
 </html>

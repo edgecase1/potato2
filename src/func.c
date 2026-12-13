@@ -187,8 +187,9 @@ void
 change_password(t_user* user, char* input_password)
 {
     strncpy(user->password_hash, 
-            str2md5(input_password, strlen(input_password)), 
-	    32);
+            str2md5(input_password, 
+            strlen(input_password)), 
+	        32);
     fprintf(stdout, "Password changed.\n");
 }
 

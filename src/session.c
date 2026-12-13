@@ -19,7 +19,8 @@ t_session* sessions[MAX_SESSIONS];
 pthread_mutex_t session_mutex = PTHREAD_MUTEX_INITIALIZER;
 int session_count = 0;
 
-t_session* create_session()
+t_session* 
+create_session()
 {
     char session_id[LEN_SESSION];
 
@@ -32,7 +33,8 @@ t_session* create_session()
     return tmp_session;
 }
 
-void generate_session_id(char *buffer) {
+void 
+generate_session_id(char *buffer) {
     const char charset[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     for (size_t i = 0; i < LEN_SESSION - 1; ++i) {
         buffer[i] = charset[rand() % (sizeof(charset) - 1)];
@@ -40,7 +42,8 @@ void generate_session_id(char *buffer) {
     buffer[LEN_SESSION - 1] = '\0';
 }
 
-char* add_session(t_session* tmp_session)
+char* 
+add_session(t_session* tmp_session)
 {
     pthread_mutex_lock(&session_mutex);
     if (session_count < MAX_SESSIONS) {
@@ -52,7 +55,8 @@ char* add_session(t_session* tmp_session)
     return sessions[session_count]->session_id;
 }
 
-t_session* get_session_by_id(const char* session_id)
+t_session* 
+get_session_by_id(const char* session_id)
 {
     for (int i = 0; i < MAX_SESSIONS; i++) 
     {
@@ -63,13 +67,15 @@ t_session* get_session_by_id(const char* session_id)
     }
 }
 
-void destroy_session(t_session* session)
+void 
+destroy_session(t_session* session)
 {
     free(session);
     session = NULL;
 }
 
-int is_valid_session(const char *session_id) 
+int 
+is_valid_session(const char *session_id) 
 {
     return get_session_by_id(session_id) != NULL;
 }
@@ -88,14 +94,15 @@ void
 print_sessions()
 {
     for (int i = 0; i < MAX_SESSIONS; i++) {
-	if(sessions[i] == NULL || sessions[i]->logged_in_user == NULL)
-	{
-	    continue;
-	}
-	else
-	{
-	    print_session(sessions[i]);
-           
-	}
+        if(sessions[i] == NULL || 
+            sessions[i]->logged_in_user == NULL)
+        {
+            continue;
+        }
+        else // user is logged in
+        {
+            print_session(sessions[i]);
+            
+        }
     }
 }

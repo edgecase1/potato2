@@ -14,6 +14,7 @@
 #include <openssl/evp.h>
 #include <openssl/buffer.h>
 #include <errno.h>
+#include <sys/stat.h>
 
 #define PORT 80
 #define BUF_SIZE 4096
@@ -142,7 +143,8 @@ response_ws(int client_sock, char* req)
     close(client_sock);
 }
 
-void handle_login(int client_sock, const char *body) {
+void 
+handle_login(int client_sock, const char *body) {
     char username[32];
     char password[32]; 
     get_form_value(body, "username", username);
@@ -157,18 +159,37 @@ void handle_login(int client_sock, const char *body) {
         add_session(tmp_session);
     	LOG("session active");
 
+        // add cookie headers
         char response[256];
         snprintf(response,
-		 sizeof(response),
-            "200 OK\r\nSet-Cookie: session=%s; Path=/; HttpOnly; ", 
-		 tmp_session->session_id);
-        http_respond(client_sock, response, "text/plain", "authentication successful\n");
-        //send(client_sock, response, strlen(response), 0);
+		         sizeof(response),
+                 "200 OK\r\nSet-Cookie: session=%s; Path=/; HttpOnly; ", 
+		         tmp_session->session_id);
+
+        http_respond(client_sock, response, "text/plain", "authentication successful");
     } else {
-        char *resp = "HTTP/1.1 401 Unauthorized\r\n\r\nAuth failed";
-        send(client_sock, resp, strlen(resp), 0);
+        // error
+        http_respond(client_sock, "401 Unauthorized", "text/plain", "Auth failed");
     }
-    close(client_sock);
+}
+
+void 
+handle_register(int client_sock, const char *body) {
+    char username[32];
+    char password[32]; 
+    get_form_value(body, "username", username);
+    get_form_value(body, "password", password);
+    char* session_id;
+
+    t_session* tmp_session = create_session();
+    LOG("register user");
+    if(create_user(username, password) == -1)
+    {
+        // error 
+        http_respond(client_sock, "500 server error", "text/plain", "");
+    }
+    // success
+    http_respond(client_sock, "200 OK", "text/plain", "registered seccessfully");
 }
 
 int
@@ -238,7 +259,7 @@ authenticate(char* req)
     if(parse_cookie(req, "session", session_id, size) == -1)
     {
         LOG("no session cookie found.");
-	return NULL;
+	    return NULL;
     }
     
     fprintf(stderr, "cookie session_id=%s\n", 
@@ -248,17 +269,19 @@ authenticate(char* req)
     if(!sess) 
     {
         LOG("session not found");
-	return NULL;
+	    return NULL;
     }
     
     LOG("auth via session successful.");
     fprintf(stderr, "Session %s user %d\n", 
 		    sess->session_id, 
 		    sess->logged_in_user->id);
+
     return sess;
 }
 
-void handle_run(int client_sock, const char *body) {
+void 
+handle_run(int client_sock, const char *body) {
     LOG("run command request");
     char command[255];
     char cmd_output[4096*10] = {0};
@@ -288,23 +311,33 @@ auth_or_forbidden(int client_sock, char* buffer)
         !sess->logged_in_user)   // no logged in user
     {
         LOG("auth via session failed");
-        char *resp = "HTTP/1.1 403 Forbidden\r\n\r\nInvalid session";
-        send(client_sock, resp, strlen(resp), 0);
-	close(client_sock);
-	return -1;
+        http_respond(client_sock, "HTTP/1.1 403 Forbidden", "text/html", "Invalid session");
+	    return -1;
     }
 }
 
 void 
-http_respond(int fd, const char *status, const char *ctype, const char *body)
+http_respond(int client_sock, const char *status, const char *ctype, const char *body)
 {
     char hdr[256];
     size_t blen = strlen(body);
     int n = snprintf(hdr, sizeof hdr,
-        "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 %s\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %zu\r\n"
+        "Connection: close\r\n\r\n",
         status, ctype, blen);
-    send_all(fd, hdr, (size_t)n);
-    send_all(fd, body, blen);
+    send_all(client_sock, hdr, (size_t)n);
+    send_all(client_sock, body, blen);
+}
+
+void 
+http_respond_file(int client_sock, const char *status, const char *ctype, 
+    const char *file_path)
+{
+    size_t size = 0;
+    char *file_contents = read_file(file_path, &size);
+    http_respond(client_sock, "200 OK", "text/html", file_contents);
 }
 
 #define MAX_HEADER 8192
@@ -337,7 +370,9 @@ handle_http_client(void *arg) {
 
     //char method[8], path[128];
     //sscanf(buffer, "%s %s", method, path);
+    char file_path[1024];
     char method[16], path[1024];
+    
     if (sscanf(req, "%15s %1023s", method, path) != 2) {
         http_respond(client_sock, "400 Bad Request", "text/plain", "Bad request\n");
         goto done;
@@ -353,17 +388,14 @@ handle_http_client(void *arg) {
 	    if (strcmp(path, "/") == 0)  // match location
 	    {	
             LOG("GET index");
-            char *file_contents = read_file("res/index.html", &size);
-            http_respond(client_sock, "200 OK", "text/html", file_contents);
-            return NULL;
+            http_respond_file(client_sock, "200 OK", "text/html", "res/index.html");
         }
 	    else if (strcmp(path, "/ws") == 0)
 	    {
             //LOG("WS /ws");
 	        //response_ws(client_sock, buffer);
             //return NULL;
-            if(!auth_or_forbidden(client_sock, req))
-                return NULL;
+            if(auth_or_forbidden(client_sock, req))
             if (ws_handshake(client_sock, req) == 0) 
             {
                 printf("[fd %d] websocket opened\n", client_sock);
@@ -376,28 +408,39 @@ handle_http_client(void *arg) {
         else if (strcmp(path, "/login") == 0)
 	    {
             LOG("GET /login");
-            char *file_contents = read_file("res/login.html", &size);
-            http_respond(client_sock, "200 OK", "text/html", file_contents);
+            http_respond_file(client_sock, "200 OK", "text/html", "res/login.html");
             return NULL;
         }
         else if (strcmp(path, "/run") == 0)
         {
             LOG("GET /run");
-            char *file_contents = read_file("res/run_ws.html", &size);
-            http_respond(client_sock, "200 OK", "text/html", file_contents);
+            http_respond_file(client_sock, "200 OK", "text/html", "res/run_ws.html");
             return NULL;
         }
-        else if (strcmp(path, "/api/status") == 0)
+        else if (strncmp(path, "/static/", 8) == 0)
         {
-            LOG("GET /status");
-            if(!auth_or_forbidden(client_sock, req))
-                return NULL;
+            int file_path_size = 0;
+            LOG("GET /static");
+            snprintf(file_path, sizeof(file_path), "res/%s.html", path+8);
+            fprintf(stderr, "test %s\n", file_path);
+            struct stat st;
+            if (stat(file_path, &st) != 0 || !S_ISREG(st.st_mode))
+            {
+                http_respond(client_sock, "404 not found", "text/html", "");
+            }
             
-            //send(client_sock, "ok", 2, 0);
-            //close(client_sock);
-            http_respond(client_sock, "200 OK", "text/html", "ok");
+            http_respond_file(client_sock, "200 OK", "text/html", file_path);
+        }
+        else if (strncmp(path, "/api/", 5) == 0)
+        {
+            if(strcmp(path+5, "status") == 0)
+            {
+                LOG("GET /status");
+                if(!auth_or_forbidden(client_sock, req))
+                    return NULL; // TODO
             
-            return NULL;
+                http_respond(client_sock, "200 OK", "text/html", "ok");
+            }
         } 
         else // no matching location
         {  
@@ -409,27 +452,33 @@ handle_http_client(void *arg) {
         char *body = strstr(req, "\r\n\r\n");
         if (body) body += 4;
 
+        // must be in root otherwise the cookie is scoped to /api
         if (strcmp(path, "/login") == 0 && strcmp(method, "POST") == 0) {
             handle_login(client_sock, body);
-            return NULL;
-        } 
-        else if (strcmp(path, "/api/run") == 0 && strcmp(method, "POST") == 0) 
+        }
+        else if (strncmp(path, "/api/", 5) == 0)
+        { 
+            if(strcmp(path+5, "register") == 0)
+            {
+                handle_register(client_sock, body);
+            
+                http_respond(client_sock, "200 OK", "text/html", "ok");
+            }
+        }
+        else if (strcmp(path, "/api/run") == 0) 
         {
+            // legacy run
 	        if(auth_or_forbidden(client_sock, req))
             {
             	handle_run(client_sock, body);
             }
-            return NULL;
         }
     }
     else // no matchin method
     {
         // not found, no route
-        LOG("not found");
-        char *resp = "HTTP/1.1 404 Not Found\r\n\r\n";
-        send(client_sock, resp, strlen(resp), 0);
-        close(client_sock);
-        return NULL;   
+        LOG("default route");
+        http_respond(client_sock, "HTTP/1.1 404 Not Found", "text/html", "");
     }
 done:
     close(client_sock);
@@ -480,8 +529,6 @@ handle_threaded(int *new_socket)
     pthread_detach(t);
 }
 
-
-
 void *
 http_server(void *arg) {
     srand(time(NULL));
@@ -489,26 +536,26 @@ http_server(void *arg) {
     struct sockaddr_in address;
     socklen_t addrlen = sizeof(address);
 
+    // bind port 80
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
     int opt = 1;
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = INADDR_ANY;
     address.sin_port = htons(PORT);
-
     bind(server_fd, (struct sockaddr *)&address, sizeof(address));
     listen(server_fd, 10);
 
     printf("Server running on port %d...\n", PORT);
 
+    // process clients
     while (1) {
         new_socket = accept(server_fd, (struct sockaddr *)&address, &addrlen);
         handle_threaded(&new_socket);
         //handle_forked(server_fd, new_socket);
     }
     //shutdown(server_fd);
-    //close(server_fd);
+    close(server_fd);
 }
 
 int 

@@ -87,14 +87,12 @@ console_create_user()
     fprintf(stdout, "Password: ");
     fgets(input_password, sizeof(input_password), stdin);
     input_password[strcspn(input_password, "\n")] = 0x00; // terminator instead of a newline
-    if(create_user(input_username, input_password) != -1)
-    {
-    	fprintf(stdout, "User added.\n");
-    }
-    else
+
+    if(create_user(input_username, input_password) == -1)
     {
         fprintf(stderr, "Operation failed.\n");
     }
+    fprintf(stdout, "User added.\n");
 }
 
 void

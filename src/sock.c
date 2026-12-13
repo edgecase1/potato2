@@ -17,7 +17,8 @@
 int server_fd;
 struct sockaddr_in server_addr;
 
-int start_server(void (*handle_conn_func)()) // returns the listening socket
+int 
+start_server(void (*handle_conn_func)()) // returns the listening socket
 {
     int client_fd;
     pid_t pid = -1;
@@ -77,7 +78,8 @@ int start_server(void (*handle_conn_func)()) // returns the listening socket
     return server_fd;
 } 
 
-int next_client()
+int 
+next_client()
 {
     struct sockaddr_in client_addr;
     socklen_t client_len = sizeof(client_addr);
