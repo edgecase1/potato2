@@ -13,6 +13,7 @@ void destroy_session(t_session* session);
 t_session* get_session_by_id(const char* session_id);
 int is_valid_session(const char *session_id);
 void print_sessions();
-char* add_session(t_session* tmp_session);
+int add_session(t_session* session);
 void generate_session_id(char *buffer);
 void print_session(t_session *sess);
+void session_assign_user(t_session *session, t_user *user);

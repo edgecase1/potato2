@@ -14,19 +14,19 @@
 #include "logger.h"
 #define MAX_SESSIONS 100
 
-t_session* sessions[MAX_SESSIONS];
+static t_session* sessions[MAX_SESSIONS] = {0};
 
-pthread_mutex_t session_mutex = PTHREAD_MUTEX_INITIALIZER;
-int session_count = 0;
+static pthread_mutex_t session_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int session_count = 0;
 
 t_session* 
-create_session()
+create_session() // without a user (logged_in_user=NULL)
 {
     char session_id[LEN_SESSION];
 
     t_session* tmp_session = (t_session *)malloc(sizeof(t_session));
     tmp_session->logged_in_user = NULL;
-    tmp_session->start_time = 0; // TODO time
+    tmp_session->start_time = time(0); // TODO time
     generate_session_id(tmp_session->session_id);
     //strncpy(sessions[session_count]->session_id, session_id, LEN_SESSION-1);
 
@@ -34,7 +34,8 @@ create_session()
 }
 
 void 
-generate_session_id(char *buffer) {
+generate_session_id(char *buffer) 
+{
     const char charset[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     for (size_t i = 0; i < LEN_SESSION - 1; ++i) {
         buffer[i] = charset[rand() % (sizeof(charset) - 1)];
@@ -42,36 +43,64 @@ generate_session_id(char *buffer) {
     buffer[LEN_SESSION - 1] = '\0';
 }
 
-char* 
-add_session(t_session* tmp_session)
+int
+add_session(t_session* session)
 {
+    int sessions_active = 0;
     pthread_mutex_lock(&session_mutex);
-    if (session_count < MAX_SESSIONS) {
-	session_count++;
-	sessions[session_count] = tmp_session;
-    }
+    for(int i=0; i<MAX_SESSIONS;i++)
+    {
+        if(sessions[i] == NULL)
+        {
+            sessions[i] = session;
+            break;
+        }
+        sessions_active++;
+    } // TODO what if we hit max?
     pthread_mutex_unlock(&session_mutex);
-    LOG("session ready.");
-    return sessions[session_count]->session_id;
+    return sessions_active;
 }
 
 t_session* 
 get_session_by_id(const char* session_id)
 {
-    for (int i = 0; i < MAX_SESSIONS; i++) 
+    t_session* session = NULL;
+    int i;
+
+    pthread_mutex_lock(&session_mutex);
+    for (i=0; i<MAX_SESSIONS; i++) 
     {
-	if(sessions[i] == NULL || sessions[i]->session_id == NULL) 
-		continue;
-        if (strncmp(sessions[i]->session_id, session_id, LEN_SESSION) == 0) 
-            return sessions[i]; // TOCTOU
+	    if(sessions[i] == NULL) 
+		    continue;
+
+        if (strncmp(sessions[i]->session_id, 
+                    session_id, LEN_SESSION) == 0)
+        {
+            break; // found it
+        }
     }
+    pthread_mutex_unlock(&session_mutex);
+    return sessions[i];
 }
 
 void 
 destroy_session(t_session* session)
 {
-    free(session);
-    session = NULL;
+    pthread_mutex_lock(&session_mutex);
+    for (int i = 0; i < MAX_SESSIONS; i++) 
+    {
+	    if(sessions[i] == NULL) 
+		    continue;
+
+        if (strncmp(sessions[i]->session_id, 
+                    session->session_id, LEN_SESSION) == 0) 
+        {
+            free(session);
+            session = NULL;
+            break; // finish with mutex
+        }
+    }
+    pthread_mutex_unlock(&session_mutex);
 }
 
 int 
@@ -84,25 +113,38 @@ void
 print_session(t_session *sess)
 {
     t_user *user = sess->logged_in_user;
-    fprintf(stdout, "sess %s user: %s (%d)\n",  
+    if(user == NULL) // anonymous session 
+    {
+        fprintf(stdout, 
+                "sess %s anonymous session\n",  
+                sess->session_id);
+
+    } 
+    else // user logged in
+    {
+        fprintf(stdout, "sess %s user: %s (%d)\n",  
 		    sess->session_id,
 		    user->name,
 		    user->id);
+    }
 }
 
 void
 print_sessions()
 {
-    for (int i = 0; i < MAX_SESSIONS; i++) {
-        if(sessions[i] == NULL || 
-            sessions[i]->logged_in_user == NULL)
-        {
+    for (int i=0; i<MAX_SESSIONS; i++) 
+    {
+        if(sessions[i] == NULL) // skip empty
             continue;
-        }
-        else // user is logged in
-        {
-            print_session(sessions[i]);
-            
-        }
+
+        print_session(sessions[i]);
     }
+}
+
+void
+session_assign_user(t_session *session, t_user *user)
+{
+    pthread_mutex_lock(&session_mutex);
+    session->logged_in_user = user;
+    pthread_mutex_unlock(&session_mutex);
 }

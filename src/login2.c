@@ -54,9 +54,9 @@ int
 check_password(t_user* user, char* password)
 {
     return (0 == strncmp(
-                        user->password_hash, 
-		        str2md5(password, strlen(password)), 
-			32)); // md5 length
+                    user->password_hash, 
+		            str2md5(password, strlen(password)), 
+			        32)); // md5 length
 }
 
 void
@@ -65,19 +65,8 @@ print_user(t_user* user)
      printf("user(name='%s' id=%d gid=%d home='%s' shell='%s')\n", 
 		     user->name, 
 		     user->id, 
-	             user->gid, 
+	         user->gid, 
 		     user->home, 
 		     user->shell);
 }
 
-
-/*
-int main(int argc, char* argv)
-{
-	char line[] = "peter:827ccb0eea8a706c4c34a16891f84e7b:1000:/home/peter:/bin/bash";
-	t_user* user = parse_userlist_line(line);
-	print_user(user);
-	free(user);
-	return 0;
-}
-*/

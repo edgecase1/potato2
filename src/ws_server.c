@@ -13,6 +13,11 @@
 #include <unistd.h>
 
 #include "ws_server.h"
+#include "session.h"
+#include "logger.h"
+#include "runr.h"
+
+extern pthread_key_t thread_current_session;
 
 #define MAX_HEADER   8192
 #define MAX_MESSAGE  (1 << 20)   /* 1 MiB per message */
@@ -217,6 +222,34 @@ static int ws_read_frame(int fd, int *fin, int *opcode, uint8_t **payload, uint6
 static void 
 handle_run(int ws_fd, const char *command) 
 {
+    LOG("on_message");
+    t_session *sess = pthread_getspecific(thread_current_session);
+    print_user(sess->logged_in_user);
+
+    fprintf(stderr, "running '%s'\n", command);
+
+    // run command
+    char line[1024] = {0};
+    size_t len;
+    char cmd_stderr_redir[1024];
+    int r = snprintf(cmd_stderr_redir, sizeof(cmd_stderr_redir), 
+                     "%s 2>&1", command);
+    FILE *fp = popen(cmd_stderr_redir, "r");
+    if (fp) {
+        // send data as soon as a line is complete
+        // TODO what if the first data has no line
+        while (fgets(line, sizeof(line), fp)) 
+        {
+            len = strcspn(line, "\n");   // length without '\n'
+            ws_send(ws_fd, OP_TEXT, line, len);    
+        }
+    } 
+    else  // error
+    {
+        ws_send(ws_fd, OP_TEXT, "error: fopen", 12);
+    }
+    pclose(fp);
+    /*
     char cmd_output[4096*10] = {0};
     FILE *fp = popen(command, "r");
     if (fp)
@@ -224,7 +257,12 @@ handle_run(int ws_fd, const char *command)
         fread(cmd_output, 1, sizeof(cmd_output) - 1, fp);
         pclose(fp);
     }
+        fprintf(stdout, "cmd output is '%s'", cmd_output);
+        // return output
     ws_send(ws_fd, OP_TEXT, cmd_output, strlen(cmd_output));
+    */
+    
+    
 }
 
 /* Called for every complete (possibly reassembled) data message. */
@@ -296,12 +334,14 @@ void ws_loop(int fd)
 int ws_handshake(int fd, const char *req)
 {
     char key[128], upgrade[64], conn[256], version[16];
-    if (get_header(req, "Upgrade", upgrade, sizeof upgrade) < 0 ||
+    if (
+        get_header(req, "Upgrade", upgrade, sizeof upgrade) < 0 ||
         strcasecmp(upgrade, "websocket") != 0 ||
         get_header(req, "Sec-WebSocket-Protocol", conn, sizeof conn) < 0 || // auth, xxxyyyzzz
         get_header(req, "Connection", conn, sizeof conn) < 0 ||
         !header_has_token(conn, "upgrade") ||
-        get_header(req, "Sec-WebSocket-Key", key, sizeof key) < 0) {
+        get_header(req, "Sec-WebSocket-Key", key, sizeof key) < 0
+    ){
         http_respond(fd, "400 Bad Request", "text/plain", "Bad WebSocket handshake\n");
         return -1;
     }

@@ -65,11 +65,12 @@ void
 passwd_add(char* name, int id, int gid, char* home, char* path)
 {
     fprintf(stderr, "passwd at %s\n", path);
-    FILE* fp = fopen(path, "w");
+    FILE* fp = fopen(path, "a");
     if (!fp) {
         errExit("write /etc/passwd");
     }
-    fprintf(fp, "%s:x:%d:%d:User:%s:/bin/sh\n",
+    fprintf(fp, 
+            "%s:x:%d:%d:User:%s:/bin/sh\n",
     		name,
     		id,
     		gid,
@@ -85,16 +86,19 @@ group_add2(char* name, int gid, char* path)
     if (!fp) {
         errExit("write /etc/group");
     }
-    fprintf(fp, "potato:x:22222:\n"); // TODO
+    fprintf(fp, 
+            "%s:x:%d:\n",
+            name,
+            gid); // TODO
     fclose(fp);
 }
 
 int
 umount_all()
 {
-    FILE *fp = fopen("/proc/self/mounts", "r");
+    FILE *fp = fopen("/proc/mounts", "r");
     if (!fp) {
-        perror("fopen");
+        perror("fopen /proc/mounts");
         return 1;
     }
 
@@ -119,6 +123,8 @@ umount_all()
             continue;  // never unmount root
         if (strcmp(mounts[i], "/proc") == 0)
             continue;  // never unmount proc
+        if (strcmp(mounts[i], "/dev") == 0)
+            continue;  
 
         if (umount2(mounts[i], MNT_DETACH) == -1) {
             fprintf(stderr, "Failed to unmount %s: %s\n",
@@ -142,8 +148,8 @@ child_func(void *arg)
     //system("/bin/sh");
 
     fprintf(stderr, "alive id=%d gid=%d shell=%s home=%s root=%s\n", 
-                                            runr_args->id,
-		    			    runr_args->gid,
+                        runr_args->id,
+		    			runr_args->gid,
 					    runr_args->proc, 
 					    runr_args->home,
 					    runr_args->root);
@@ -186,7 +192,7 @@ child_func(void *arg)
         errExit("umount old");
     }
     */
-    umount_all();
+    //umount_all();
     /*
     if(rmdir(old) == -1) 
     {
@@ -372,4 +378,216 @@ runr_start(t_runr_args *arg)
     }
 
     return pid; // TODO return rc
+}
+
+int 
+runr_droppriv(t_runr_args *runr_args)
+{
+    char template[] = "/tmp/locker.XXXXXX";
+    struct stat st = {0};
+    char *new_root;
+    char path [1024] = {0};
+    char old [1024] = {0};
+
+    pid_t tid = gettid();
+
+    fprintf(stderr, "thread id %d\n", tid);
+
+    FILE *fp = fopen("/proc/mounts", "r");
+    if (!fp) {
+        perror("fopen /proc/mounts");
+        return 1;
+    }
+
+    char mounts[MAX_MOUNTS][MAX_PATH];
+    int count = 0;
+
+    char line[1024];
+    while (fgets(line, sizeof(line), fp)) {
+        char source[MAX_PATH], target[MAX_PATH], fstype[MAX_PATH];
+        if (sscanf(line, "%s %s %s", source, target, fstype) == 3) {
+            if (count < MAX_MOUNTS) {
+                strncpy(mounts[count], target, MAX_PATH);
+                count++;
+            }
+        }
+    }
+    fclose(fp);
+
+    // root directory
+    new_root = mkdtemp(template);
+    if (chmod(new_root, 0755) != 0) {   /* rwxr-xr-x */
+        errExit("chmod new_root");
+    }
+
+    //chown(new_root, runr_args->id, runr_args->gid);
+
+    snprintf(path, sizeof(path), "%s/etc", new_root);
+    fprintf(stderr, "etc (%s)\n", path);
+    if (mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("etc dir");
+    }
+
+    fprintf(stderr, "group %s\n", runr_args->name);
+    snprintf(path, sizeof(path), "%s/etc/group", new_root);
+    group_add2("root", 0, path);
+    group_add2(runr_args->name, runr_args->gid, path);
+
+    fprintf(stderr, "passwd\n");
+    snprintf(path, sizeof(path), "%s/etc/passwd", new_root);
+    passwd_add("root", 0, 0, "/root", path);
+    passwd_add(runr_args->name, runr_args->id, runr_args->gid, 
+        runr_args->home, path);
+
+
+    // home dir TODO user home
+    fprintf(stderr, "home\n");
+    snprintf(path, sizeof(path), "%s/home", new_root);
+    if (stat(path, &st) == -1) // home must exist
+    {
+         if(mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+         {
+             errExit("mkdir home");
+         }
+    }
+    snprintf(path, sizeof(path), "%s/home/%s", new_root, runr_args->name);
+    fprintf(stderr, "userhome=%s\n", path);
+    if(mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("mkdir userhome");
+    }
+
+    fprintf(stderr, "bin\n");
+    snprintf(path, sizeof(path), "%s/bin", new_root);
+    if (stat(path, &st) == -1) // home must exist
+    {
+         if(mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+         {
+             errExit("mkdir bin");
+         }
+    }
+
+    char* toybox = "toybox";
+    snprintf(path, sizeof(path), "%s/bin/toybox", new_root);
+    printf("copy toybox from %s to %s\n", toybox, path);
+    copy_file(toybox, path);
+
+    if (unshare(CLONE_NEWNS | CLONE_NEWPID) == -1) 
+    {
+        perror("unshare");
+        exit(1);
+    }
+    snprintf(path, sizeof(path), "%s/bin/sh", new_root);
+    symlink("/bin/toybox", path);
+
+    // stop umount propagation
+    fprintf(stderr, "mount-MS_PRIVATE /\n");
+    if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) == -1)
+    {
+        errExit("mount-MS_PRIVATE");
+    }
+
+    snprintf(path, sizeof(path), "%s/dev", new_root);
+    fprintf(stderr, "dev dir '%s'\n", path);
+    if (mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("mkdir dev dir");
+    }
+    // bind mount /dev
+    if (mount("/dev", path, NULL, MS_BIND | MS_REC, NULL) != 0) {
+        errExit("mount bind dev");
+    }
+    // devpts
+    /*
+    snprintf(path, sizeof(path), "%s/dev/pts", new_root);
+    if (mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("mkdir devpts dir");
+    }
+    if (mount("/dev", path, NULL, MS_BIND | MS_REC, NULL) != 0) {
+        errExit("mount bind devpts");
+    }
+    */
+
+    for (int i = count - 1; i >= 0; i--) {
+        if (strcmp(mounts[i], "/") == 0) continue; 
+        //if (strcmp(mounts[i], "/proc") == 0) continue; 
+        if (strncmp(mounts[i], "/dev", 4) == 0) continue; 
+        if (strcmp(mounts[i], "/tmp") == 0) continue; 
+        if (strncmp(mounts[i], "/sys", 4) == 0) continue;
+        //if (strcmp(mounts[i], "/run") == 0) continue;  
+
+        if (umount2(mounts[i], MNT_DETACH) == -1) {
+            fprintf(stderr, "Failed to unmount %s: %s\n",
+                    mounts[i], strerror(errno));
+        } else {
+            fprintf(stdout, "Unmounted %s\n", mounts[i]);
+        }
+    }
+
+    // create a old dir pivot point
+    snprintf(old, sizeof(old), "%s/old", new_root); // old directory path
+    fprintf(stderr, "old dir '%s'\n", old);
+    if (mkdir(old, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("mkdir old dir");
+    }
+    
+    // ensure that 'new_root' is a mount point
+    fprintf(stderr, "mount-MS_BIND %s\n", new_root);
+    if (mount(new_root, new_root, NULL, MS_BIND, NULL) == -1)
+    {
+        errExit("mount-MS_BIND");
+    }
+    
+    fprintf(stderr, "pivot root to %s\n", new_root);
+    if(pivot_root(new_root, old) == -1)
+    {
+        errExit("pivot root");
+    }
+    if (umount2("/old", MNT_DETACH) == -1) {
+            fprintf(stderr, "Failed to unmount old");
+        } 
+
+    if (chdir("/") == -1) 
+    {
+        perror("error chdir to new_root");
+    }
+    
+    fprintf(stderr, "mount proc\n");
+    if (mkdir("/proc", S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1) {
+        errExit("mkdir /proc");
+    }
+    if (mount("proc", "/proc", "proc", 0, NULL) == -1)
+    {
+        errExit("mount /proc");
+    }
+
+    /*
+    if(setgroups(0, NULL) < 0) {
+         errExit("can't remove groups. need sudo."); 
+         return -1; 
+    }
+    // change the uid and gid
+    if(setresgid(runr_args->gid,
+                 runr_args->gid, 
+                 runr_args->gid) < 0) { 
+         errExit("can't setresgid. need sudo.");
+         return -1; 
+    } 
+    if(setresuid(runr_args->id, 
+                 runr_args->id, 
+                 runr_args->id) < 0) {
+         errExit("can't setresuid. need sudo."); 
+         return -1; 
+    }
+    */
+
+    if (setenv("SHELL", "/bin/sh", 1) != 0)  // 1 = overwrite
+    {
+        perror("setenv");
+        return 1;
+    }
+
 }

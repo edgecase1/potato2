@@ -115,7 +115,8 @@ shell(t_user* user)
     printf("Exiting shell...\n");
 }
 
-int create_user(char* input_username, char* input_password)
+int 
+create_user(char* input_username, char* input_password)
 {
     t_user* user;
     t_user_list_element* element;
@@ -144,7 +145,7 @@ int create_user(char* input_username, char* input_password)
 int
 login(t_session* session, char* input_username, char* input_password)
 {
-    t_user* user;
+    t_user *user;
     LOG("searching for user");
     if((user = get_user_by_name(input_username)) == NULL)
     {
@@ -156,15 +157,14 @@ login(t_session* session, char* input_username, char* input_password)
     if(check_password(user, input_password) == 1)
     {
         LOG("You are authorized.\n");
-        session->logged_in_user = user;
-        session->start_time = time(0);
-        //chdir(user->home);
-	return user->id;
+        session_assign_user(session, user);
+        //session->start_time = time(0);
+	    return user->id;
     }
     else
     {
     	LOG("Authentication failure");
-	return -1;
+	    return -1;
     }
 }
 

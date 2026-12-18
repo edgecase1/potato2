@@ -2,11 +2,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <pthread.h>
 
 #include "userlist.h"
 #include "user.h"
 
-t_user_list user_list;
+static t_user_list user_list;
+static pthread_mutex_t userlist_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 void
 init_userlist()
@@ -18,17 +20,21 @@ init_userlist()
 t_user*
 get_user_by_name(char* username)
 {
+     pthread_mutex_lock(&userlist_mutex);
      t_user_list_element* element;
      element = user_list.head;
      while (element != NULL)
      {
-          if(strcmp(element->user->name, username) == 0)
-          {
+          if(strcmp(element->user->name, username) == 0) {
+               // found it
                return element->user;
           } else {
+               // next element
                element = element->next;
           }
      }
+     pthread_mutex_unlock(&userlist_mutex);
+     // not found
      return NULL;
 }
 
@@ -37,6 +43,7 @@ walk_list(void (*func)(int, t_user_list_element*))
 {
      int i = 1;
      t_user_list_element* element;
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      while (element != NULL)
      {
@@ -44,6 +51,7 @@ walk_list(void (*func)(int, t_user_list_element*))
           element = element->next;
           i++;
      }
+     pthread_mutex_unlock(&userlist_mutex);
 }
 
 void
@@ -75,6 +83,7 @@ delete_user_by_id(int id)
      int i = 1;
      t_user_list_element* element;
      t_user_list_element* prev_element = NULL;
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      while (element != NULL)
      {
@@ -94,12 +103,14 @@ delete_user_by_id(int id)
           element = element->next;
           i++;
      }
+     pthread_mutex_unlock(&userlist_mutex);     
      return 0;
 }
 
 t_user_list_element*
 add_user_to_list(t_user* new_user)
 {
+     pthread_mutex_lock(&userlist_mutex);
      // prepare the new list item
      t_user_list_element* new_element = (t_user_list_element*) malloc(sizeof(t_user_list_element));
      new_element->user = new_user;
@@ -118,7 +129,7 @@ add_user_to_list(t_user* new_user)
           last_element->next = new_element;
           user_list.number_of_elements++;
      }
-
+     pthread_mutex_unlock(&userlist_mutex);
      return new_element;
 }
 
@@ -139,15 +150,15 @@ read_list(char* path)
      }
      printf("reading file %s\n", path);
      while ((read = getline(&line, &len, fp)) != -1) {
-          line[strcspn(line, "\n")] = 0;
-          new_user = parse_userlist_list(line);
-	  //new_user->id = id; // automatically assign numbers
-	  add_user_to_list(new_user);
-	  //id++;
+         line[strcspn(line, "\n")] = 0;
+         new_user = parse_userlist_list(line);
+	    //new_user->id = id; // automatically assign numbers
+	    add_user_to_list(new_user);
+	    //id++;
      }
      fclose(fp);
      if (line)
-          free(line);
+         free(line);
 }
 
 void
@@ -163,6 +174,7 @@ write_list(char* path)
           exit(EXIT_FAILURE);
      }
 
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      while (element != NULL)
      {
@@ -175,6 +187,7 @@ write_list(char* path)
           
           element = element->next;
      }
+     pthread_mutex_unlock(&userlist_mutex);
 
      fclose(fp);
 }
@@ -184,6 +197,8 @@ purge_list()
 {
      t_user_list_element* element;
      t_user_list_element* next;
+
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      while (element != NULL)
      {
@@ -193,12 +208,15 @@ purge_list()
           element = next;
      }
      user_list.head = NULL; // TODO?
+     pthread_mutex_unlock(&userlist_mutex);
 }
 
 t_user_list_element*
 get_last_element()
 {
      t_user_list_element* element;
+
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      if(element == NULL) 
      {
@@ -208,6 +226,7 @@ get_last_element()
      {
           element = element->next; // fast forward to last element
      }
+     pthread_mutex_unlock(&userlist_mutex);
 
      return element; 
 }
@@ -218,6 +237,7 @@ next_free_id() // returns a free id. does not account for gaps
      t_user_list_element* element;
      int max_id = 10000; // default first id
 
+     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head; // start iterating through the list
      while (element->next != NULL) 
      {
@@ -227,6 +247,8 @@ next_free_id() // returns a free id. does not account for gaps
           }
           element = element->next;
      }
+     pthread_mutex_unlock(&userlist_mutex);
+
      return max_id;
 }
 
