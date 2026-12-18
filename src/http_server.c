@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <pthread.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -320,6 +319,14 @@ http_respond_file(int client_sock, const char *status, const char *ctype,
     http_respond(client_sock, status, ctype, file_contents);
 }
 
+static void*
+ws_thread(void *arg)
+{
+    t_runr_args *runr_args = (t_runr_args *)arg;
+    runr_droppriv_lite(runr_args);
+    ws_loop(runr_args->socket_fd);
+}
+
 #define MAX_HEADER 8192
 
 void* 
@@ -399,35 +406,26 @@ handle_http_client(void *arg) {
             // run the protocol upgrade, then keep thread open for ws_loop
             if (ws_handshake(client_sock, req) == 0) 
             {
-                /*
-                int pid;
-                pid = fork();
-                if(pid < 0) {
-                    printf("fork error");
-                    goto done;
-                } else if (pid == 0) { // child
-                    puts("new child");
-                    
-                    // ...
-                    
-                    exit(0);
-                } else { // parent 
-                    while (waitpid(-1, NULL, WNOHANG) > 0);
-                    goto done;
+                // handshake successful
+                fprintf(stderr, "[fd %d] websocket opened\n", client_sock);
+
+                t_runr_args *thread_args = malloc(sizeof(t_runr_args));
+                thread_args->id = sess->logged_in_user->id;
+                thread_args->gid = sess->logged_in_user->gid;
+                strncpy(thread_args->name, sess->logged_in_user->name, 
+                    sizeof(thread_args->name));
+                thread_args->socket_fd = client_sock;
+
+                pthread_t t;
+                if (pthread_create(&t, NULL, ws_thread, (void *)thread_args) != 0)
+                {
+                    fprintf(stderr, "error pthread_create");
                 }
-                */
-                t_runr_args runr_args;
-                runr_args.id = sess->logged_in_user->id;
-                runr_args.gid = sess->logged_in_user->gid;
-                strncpy(runr_args.name, sess->logged_in_user->name, sizeof(runr_args.name));
-                runr_droppriv_lite(&runr_args);
+                pthread_join(t, NULL);
                 
-                printf("[fd %d] websocket opened\n", client_sock);
-                fflush(stdout);
-                ws_loop(client_sock);
-                printf("[fd %d] websocket closed\n", client_sock);
-                fflush(stdout);
+                fprintf(stderr, "[fd %d] websocket closed\n", client_sock);
             }
+            goto done;
         }
         else if (strcmp(path, "/login") == 0)
 	    {
@@ -447,10 +445,11 @@ handle_http_client(void *arg) {
             LOG("GET /static");
             snprintf(file_path, sizeof(file_path), "res/%s.html", path+8);
             fprintf(stderr, "test %s\n", file_path);
-            struct stat st;
+            struct stat st = {0};
             if (stat(file_path, &st) != 0 || !S_ISREG(st.st_mode))
             {
-                http_respond(client_sock, "404 not found", "text/html", "");
+                // file not found
+                http_respond(client_sock, "404 file not found", "text/html", "");
             } else {
                 http_respond_file(client_sock, "200 OK", "text/html", file_path);
             }
@@ -470,11 +469,6 @@ handle_http_client(void *arg) {
                 goto done;
             }
         } 
-        else // no matching location
-        {  
-            http_respond(client_sock, "404 Not Found", "text/plain", "Not found\n");
-            goto done;
-        }
     }
     else if(strcmp(method, "POST")==0)
     {
@@ -514,12 +508,11 @@ handle_http_client(void *arg) {
             }*/
         }
     }
-    else // no matchin method
-    {
-        // not found, no route
-        LOG("default route");
-        http_respond(client_sock, "HTTP/1.1 404 Not Found", "text/html", "");
-    }
+    
+    // not found, no route
+    LOG("default route");
+    http_respond(client_sock, "HTTP/1.1 404 Not Found", "text/html", "");
+    
 done:
     close(client_sock);
     return NULL;

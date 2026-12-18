@@ -48,7 +48,7 @@ CCOPTS_64BIT_STACK_EXEC := -g -Og $(CC_FLAGS_WARNINGS) $(CC_SECURITY_FLAGS)
 CCOPTS_32BIT_STACK_EXEC := -m32 -Iopenssl-${OPENSSL_VERSION}/include $(CCOPTS_64BIT_STACK_EXEC)
 
 # link openssl crypto lib 
-LINKER_FLAGS            :=    -lcrypto
+LINKER_FLAGS            :=    -lcrypto -pthread
 LINKER_FLAGS_32         :=    -Lopenssl-${OPENSSL_VERSION} $(LINKER_FLAGS)
 
 all: potato potato32

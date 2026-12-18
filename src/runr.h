@@ -9,6 +9,7 @@ struct _start_proc_args
     int gid;
     char proc[255];
     char root[255];
+    int socket_fd;
 } typedef t_runr_args;
 
 pid_t runr_start(t_runr_args *arg);

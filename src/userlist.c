@@ -23,11 +23,13 @@ get_user_by_name(char* username)
      pthread_mutex_lock(&userlist_mutex);
      t_user_list_element* element;
      element = user_list.head;
+     t_user *result = NULL;
      while (element != NULL)
      {
           if(strcmp(element->user->name, username) == 0) {
                // found it
-               return element->user;
+               result = element->user;
+               break;
           } else {
                // next element
                element = element->next;
@@ -35,7 +37,7 @@ get_user_by_name(char* username)
      }
      pthread_mutex_unlock(&userlist_mutex);
      // not found
-     return NULL;
+     return result;
 }
 
 void
@@ -81,9 +83,9 @@ int
 delete_user_by_id(int id)
 {
      int i = 1;
+     pthread_mutex_lock(&userlist_mutex);
      t_user_list_element* element;
      t_user_list_element* prev_element = NULL;
-     pthread_mutex_lock(&userlist_mutex);
      element = user_list.head;
      while (element != NULL)
      {

@@ -123,9 +123,9 @@ print_session(t_session *sess)
     else // user logged in
     {
         fprintf(stdout, "sess %s user: %s (%d)\n",  
-		    sess->session_id,
-		    user->name,
-		    user->id);
+                sess->session_id,
+                user->name,
+                user->id);
     }
 }
 

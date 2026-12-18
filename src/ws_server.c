@@ -223,10 +223,9 @@ static void
 handle_run(int ws_fd, const char *command) 
 {
     LOG("on_message");
-    t_session *sess = pthread_getspecific(thread_current_session);
-    print_user(sess->logged_in_user);
-
-    fprintf(stderr, "running '%s'\n", command);
+    //t_session *sess = pthread_getspecific(thread_current_session);
+    //print_user(sess->logged_in_user);
+    //fprintf(stderr, "running '%s'\n", command);
 
     // run command
     char line[1024] = {0};
@@ -266,11 +265,13 @@ handle_run(int ws_fd, const char *command)
 }
 
 /* Called for every complete (possibly reassembled) data message. */
-static void on_message(int fd, int opcode, const uint8_t *data, size_t len)
+static void 
+on_message(int fd, int opcode, const uint8_t *data, size_t len)
 {
     if (opcode == OP_TEXT)
     {
         printf("[fd %d] text (%zu bytes): %.*s\n", fd, len, (int)(len > 200 ? 200 : len), data);
+        // custom protocol logic
         if (strncmp(data, "ping", 4) == 0) {        // ping request, send pong
         }
         else if(strncmp(data, "cmd=", 4) == 0) {    // command, execute
@@ -285,12 +286,13 @@ static void on_message(int fd, int opcode, const uint8_t *data, size_t len)
     //ws_send(fd, opcode, data, len);              /* echo it back */
 }
 
-void ws_loop(int fd)
+
+void 
+ws_loop(int fd)
 {
     uint8_t *msg = NULL;     /* buffer for fragmented messages */
     size_t   msg_len = 0;
     int      msg_op = 0;     /* 0 = no message in progress */
-
     for (;;) {
         int fin, op;
         uint8_t *p;

@@ -5,7 +5,8 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <fcntl.h>
-
+#include <sys/types.h>
+#include <pthread.h>
 #include <mntent.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
@@ -15,6 +16,33 @@
 #include <signal.h>
 #include <string.h>
 #include <errno.h>
+
+static int thread_setresuid(uid_t r, uid_t e, uid_t s)
+{
+#ifdef SYS_setresuid32
+    return syscall(SYS_setresuid32, r, e, s);
+#else
+    return syscall(SYS_setresuid, r, e, s);
+#endif
+}
+
+static int thread_setresgid(gid_t r, gid_t e, gid_t s)
+{
+#ifdef SYS_setresgid32
+    return syscall(SYS_setresgid32, r, e, s);
+#else
+    return syscall(SYS_setresgid, r, e, s);
+#endif
+}
+
+static int thread_setgroups(size_t n, const gid_t *list)
+{
+#ifdef SYS_setgroups32
+    return syscall(SYS_setgroups32, n, list);
+#else
+    return syscall(SYS_setgroups, n, list);
+#endif
+}
 
 #include "runr.h"
 
@@ -597,13 +625,39 @@ runr_droppriv_lite(t_runr_args *runr_args)
 {
     fprintf(stderr, "runr_droppriv_lite\n");
     char template[] = "/tmp/locker.XXXXXX";
+
+    if (unshare(CLONE_NEWNS) == -1) 
+    {
+        perror("unshare");
+        exit(1);
+    }
+
+    // first change the user and then create temp (t sticky bit)
+    if(thread_setgroups(0, NULL) < 0) {
+         errExit("can't remove groups. need sudo."); 
+         return -1; 
+    }
+    // change the uid and gid
+    if(thread_setresgid(runr_args->gid,
+                 runr_args->gid, 
+                 runr_args->gid) < 0) { 
+         errExit("can't setresgid. need sudo.");
+         return -1; 
+    } 
+    if(thread_setresuid(runr_args->id, 
+                 runr_args->id, 
+                 runr_args->id) < 0) {
+         errExit("can't setresuid. need sudo."); 
+         return -1; 
+    }
+
     char *workdir = mkdtemp(template);
     fprintf(stderr, "workdir %s\n", workdir);
     if (workdir == NULL)
     {
         errExit("mkdtemp: error: Cannot create tmp directory");   
     }
-    if(chmod(workdir, 
+    /*if(chmod(workdir, 
              S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
     {
         errExit("chmod tmp");   
@@ -611,26 +665,8 @@ runr_droppriv_lite(t_runr_args *runr_args)
     if(chown(workdir,  runr_args->id, runr_args->gid) == -1)
     {
         errExit("chown tmp"); 
-    }
+    }*/
     chdir(workdir);
-    //strcpy(runr_args->home, workdir);
+    strcpy(runr_args->home, workdir);
     //fprintf(stderr, "workdir dir %s\n", runr_args->home);
-
-    if(setgroups(0, NULL) < 0) {
-         errExit("can't remove groups. need sudo."); 
-         return -1; 
-    }
-    // change the uid and gid
-    if(setresgid(runr_args->gid,
-                 runr_args->gid, 
-                 runr_args->gid) < 0) { 
-         errExit("can't setresgid. need sudo.");
-         return -1; 
-    } 
-    if(setresuid(runr_args->id, 
-                 runr_args->id, 
-                 runr_args->id) < 0) {
-         errExit("can't setresuid. need sudo."); 
-         return -1; 
-    }
 }
