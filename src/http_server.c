@@ -147,14 +147,13 @@ response_ws(int client_sock, char* req)
 }
 
 int 
-handle_login(int client_sock, const char *body) {
+handle_login(t_session *sess, const char *body) {
     char username[32];
     char password[32]; 
     get_form_value(body, "username", username);
     get_form_value(body, "password", password);
     char* session_id;
-    t_session *sess = pthread_getspecific(thread_current_session);
-
+    //t_session *sess = pthread_getspecific(thread_current_session);
     LOG("login attempt");
     return login(sess, username, password);        
 }
@@ -282,14 +281,18 @@ handle_run(int client_sock, const char *body) {
 }
 
 int
-auth_or_forbidden(int client_sock, char* buffer)
+is_logged_in(t_session *sess)
 {
     //t_session *sess = check_session_cookie(buffer);
-    t_session *sess = pthread_getspecific(thread_current_session);
-    if (sess != NULL && sess->logged_in_user != NULL)
-	    return -1;
-    else
-        return 1;
+    //t_session *sess = pthread_getspecific(thread_current_session);
+
+    if (sess != NULL &&  
+        sess->logged_in_user != NULL) 
+    {
+	    return 1;
+    } else {
+        return 0;
+    }
 }
 
 void 
@@ -374,8 +377,6 @@ handle_http_client(void *arg) {
             sess->session_id);
         http_respond_file(client_sock, response, "text/html", "res/login.html");
         goto done;
-    } else {
-        pthread_setspecific(thread_current_session, sess);
     }
     
     if(strcmp(method, "GET")==0)
@@ -388,6 +389,14 @@ handle_http_client(void *arg) {
         }
 	    else if (strcmp(path, "/ws") == 0)
 	    {
+            LOG("WS upgrade");
+            if(is_logged_in(sess) == -1)
+            {
+                http_respond(client_sock, "HTTP/1.1 403 Forbidden", "text/html", "Invalid session");
+                goto done;
+            }     
+            pthread_setspecific(thread_current_session, sess);
+            // run the protocol upgrade, then keep thread open for ws_loop
             if (ws_handshake(client_sock, req) == 0) 
             {
                 /*
@@ -407,13 +416,12 @@ handle_http_client(void *arg) {
                     goto done;
                 }
                 */
-                /*
                 t_runr_args runr_args;
                 runr_args.id = sess->logged_in_user->id;
                 runr_args.gid = sess->logged_in_user->gid;
                 strncpy(runr_args.name, sess->logged_in_user->name, sizeof(runr_args.name));
-                runr_droppriv(&runr_args);
-                */
+                runr_droppriv_lite(&runr_args);
+                
                 printf("[fd %d] websocket opened\n", client_sock);
                 fflush(stdout);
                 ws_loop(client_sock);
@@ -453,7 +461,7 @@ handle_http_client(void *arg) {
             if(strcmp(path+5, "status") == 0)
             {
                 LOG("GET /status");
-                if(auth_or_forbidden(client_sock, req))
+                if(is_logged_in(sess))
                 {
                     http_respond(client_sock, "200 OK", "text/html", "ok");
                 } else {
@@ -476,7 +484,7 @@ handle_http_client(void *arg) {
 
         // must be in root for login otherwise the cookie is scoped to /api
         if (strcmp(path, "/login") == 0) {
-            if(handle_login(client_sock, body) != -1) {
+            if(handle_login(sess, body) != -1) {
                 http_respond(client_sock, "200 OK", "text/plain", "authentication successful");
             } else { // error
                 http_respond(client_sock, "401 Unauthorized", "text/plain", "Auth failed");

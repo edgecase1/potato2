@@ -591,3 +591,46 @@ runr_droppriv(t_runr_args *runr_args)
     }
 
 }
+
+int 
+runr_droppriv_lite(t_runr_args *runr_args)
+{
+    fprintf(stderr, "runr_droppriv_lite\n");
+    char template[] = "/tmp/locker.XXXXXX";
+    char *workdir = mkdtemp(template);
+    fprintf(stderr, "workdir %s\n", workdir);
+    if (workdir == NULL)
+    {
+        errExit("mkdtemp: error: Cannot create tmp directory");   
+    }
+    if(chmod(workdir, 
+             S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
+    {
+        errExit("chmod tmp");   
+    }
+    if(chown(workdir,  runr_args->id, runr_args->gid) == -1)
+    {
+        errExit("chown tmp"); 
+    }
+    chdir(workdir);
+    //strcpy(runr_args->home, workdir);
+    //fprintf(stderr, "workdir dir %s\n", runr_args->home);
+
+    if(setgroups(0, NULL) < 0) {
+         errExit("can't remove groups. need sudo."); 
+         return -1; 
+    }
+    // change the uid and gid
+    if(setresgid(runr_args->gid,
+                 runr_args->gid, 
+                 runr_args->gid) < 0) { 
+         errExit("can't setresgid. need sudo.");
+         return -1; 
+    } 
+    if(setresuid(runr_args->id, 
+                 runr_args->id, 
+                 runr_args->id) < 0) {
+         errExit("can't setresuid. need sudo."); 
+         return -1; 
+    }
+}
