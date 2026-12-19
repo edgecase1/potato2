@@ -323,7 +323,8 @@ static void*
 ws_thread(void *arg)
 {
     t_runr_args *runr_args = (t_runr_args *)arg;
-    runr_droppriv_lite(runr_args);
+    //runr_droppriv_lite(runr_args);
+    runr_container(runr_args);
     ws_loop(runr_args->socket_fd);
 }
 

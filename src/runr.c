@@ -372,14 +372,14 @@ runr_start(t_runr_args *arg)
          }
     }
     
-    char* toybox = "toybox";
-    snprintf(path, sizeof(path), "%s/bin/toybox", new_root);
-    printf("copy toybox from %s to %s\n", toybox, path);
-    copy_file(toybox, path);
+    char* shell_prog = "busybox";
+    snprintf(path, sizeof(path), "%s/bin/busybox", new_root);
+    printf("copy busybox from %s to %s\n", shell_prog, path);
+    copy_file(shell_prog, path);
     /*
-    if(link(toybox, path) != 0); // TODO security
+    if(link(shell_prog, path) != 0); // TODO security
     {
-        errExit("link toybox");
+        errExit("link shell_prog");
     }*/
 
     pid_t pid = -1;
@@ -409,7 +409,7 @@ runr_start(t_runr_args *arg)
 }
 
 int 
-runr_droppriv(t_runr_args *runr_args)
+runr_container(t_runr_args *runr_args)
 {
     char template[] = "/tmp/locker.XXXXXX";
     struct stat st = {0};
@@ -496,36 +496,38 @@ runr_droppriv(t_runr_args *runr_args)
          }
     }
 
-    char* toybox = "toybox";
-    snprintf(path, sizeof(path), "%s/bin/toybox", new_root);
-    printf("copy toybox from %s to %s\n", toybox, path);
-    copy_file(toybox, path);
+    char* shell_prog = "busybox";
+    snprintf(path, sizeof(path), "%s/bin/busybox", new_root);
+    printf("copy shell_prog from %s to %s\n", shell_prog, path);
+    copy_file(shell_prog, path);
 
-    if (unshare(CLONE_NEWNS | CLONE_NEWPID) == -1) 
+    if (unshare(CLONE_NEWNS) == -1) 
     {
         perror("unshare");
         exit(1);
     }
     snprintf(path, sizeof(path), "%s/bin/sh", new_root);
-    symlink("/bin/toybox", path);
+    symlink("/bin/busybox", path);
+    symlink("/bin/busybox", "/bin/id");
 
     // stop umount propagation
     fprintf(stderr, "mount-MS_PRIVATE /\n");
-    if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) == -1)
+    if (mount(NULL, "/", NULL, MS_REC | MS_SLAVE, NULL) == -1)
     {
         errExit("mount-MS_PRIVATE");
     }
-
+    
     snprintf(path, sizeof(path), "%s/dev", new_root);
-    fprintf(stderr, "dev dir '%s'\n", path);
     if (mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1)
     {
         errExit("mkdir dev dir");
     }
     // bind mount /dev
-    if (mount("/dev", path, NULL, MS_BIND | MS_REC, NULL) != 0) {
+    if (mount("/dev", path, NULL, MS_BIND | MS_REC, NULL) != 0) 
+    {
         errExit("mount bind dev");
     }
+
     // devpts
     /*
     snprintf(path, sizeof(path), "%s/dev/pts", new_root);
@@ -539,10 +541,12 @@ runr_droppriv(t_runr_args *runr_args)
     */
 
     for (int i = count - 1; i >= 0; i--) {
+        fprintf(stdout, "? %s\n", mounts[i]);
         if (strcmp(mounts[i], "/") == 0) continue; 
         //if (strcmp(mounts[i], "/proc") == 0) continue; 
         if (strncmp(mounts[i], "/dev", 4) == 0) continue; 
-        if (strcmp(mounts[i], "/tmp") == 0) continue; 
+        if (strncmp(mounts[i], "/dev/pts", 8) == 0) continue; 
+        if (strncmp(mounts[i], "/tmp", 4) == 0) continue; 
         if (strncmp(mounts[i], "/sys", 4) == 0) continue;
         //if (strcmp(mounts[i], "/run") == 0) continue;  
 
@@ -564,7 +568,7 @@ runr_droppriv(t_runr_args *runr_args)
     
     // ensure that 'new_root' is a mount point
     fprintf(stderr, "mount-MS_BIND %s\n", new_root);
-    if (mount(new_root, new_root, NULL, MS_BIND, NULL) == -1)
+    if (mount(new_root, new_root, NULL, MS_BIND | MS_REC, NULL) == -1)
     {
         errExit("mount-MS_BIND");
     }
@@ -574,15 +578,16 @@ runr_droppriv(t_runr_args *runr_args)
     {
         errExit("pivot root");
     }
-    if (umount2("/old", MNT_DETACH) == -1) {
-            fprintf(stderr, "Failed to unmount old");
-        } 
+    if (umount2("/old", MNT_DETACH) == -1) 
+    {
+        fprintf(stderr, "Failed to unmount old");
+    } 
 
     if (chdir("/") == -1) 
     {
         perror("error chdir to new_root");
     }
-    
+
     fprintf(stderr, "mount proc\n");
     if (mkdir("/proc", S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH) == -1) {
         errExit("mkdir /proc");
@@ -612,12 +617,31 @@ runr_droppriv(t_runr_args *runr_args)
     }
     */
 
-    if (setenv("SHELL", "/bin/sh", 1) != 0)  // 1 = overwrite
-    {
-        perror("setenv");
-        return 1;
+    system("/bin/busybox --install /bin");
+
+    if(thread_setgroups(0, NULL) < 0) {
+         errExit("can't remove groups. need sudo."); 
+         return -1; 
+    }
+    // change the uid and gid
+    if(thread_setresgid(runr_args->gid,
+                 runr_args->gid, 
+                 runr_args->gid) < 0) { 
+         errExit("can't setresgid. need sudo.");
+         return -1; 
+    } 
+    if(thread_setresuid(runr_args->id, 
+                 runr_args->id, 
+                 runr_args->id) < 0) {
+         errExit("can't setresuid. need sudo."); 
+         return -1; 
     }
 
+    if (setenv("SHELL", "/bin/sh", 1) != 0) perror("setenv");
+    if (setenv("PATH", "/bin", 1) != 0) perror("setenv");
+        
+    snprintf(path, sizeof(path), "/home/%s", runr_args->name);
+    chdir(path);
 }
 
 int 
@@ -626,6 +650,7 @@ runr_droppriv_lite(t_runr_args *runr_args)
     fprintf(stderr, "runr_droppriv_lite\n");
     char template[] = "/tmp/locker.XXXXXX";
 
+    // to use chdir in a thread
     if (unshare(CLONE_NEWNS) == -1) 
     {
         perror("unshare");

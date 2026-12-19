@@ -11,6 +11,11 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+
 
 #include "ws_server.h"
 #include "session.h"
@@ -219,21 +224,60 @@ static int ws_read_frame(int fd, int *fin, int *opcode, uint8_t **payload, uint6
     return 0;
 }
 
-static void 
+static int run_cmd(char *const argv[], pid_t *pid) {
+    int p[2];
+    if (pipe2(p, O_CLOEXEC) == -1) return -1;
+
+    *pid = fork();
+    if (*pid == -1) { close(p[0]); close(p[1]); return -1; }
+
+    if (*pid == 0) {                       /* child */
+        dup2(p[1], STDOUT_FILENO);
+        dup2(p[1], STDERR_FILENO);
+        execvp(argv[0], argv);
+        _exit(127);                        /* exec failed */
+    }
+
+    close(p[1]);                           /* parent: or read never ends */
+    return p[0];
+}
+
+static int 
 handle_run(int ws_fd, const char *command) 
 {
-    LOG("on_message");
+    int p[2];
+    char *argv[] = { "/bin/busybox", "sh", "-c", command, NULL };
+    LOG("handle_run");
     //t_session *sess = pthread_getspecific(thread_current_session);
     //print_user(sess->logged_in_user);
     //fprintf(stderr, "running '%s'\n", command);
 
+    if (pipe2(p, O_CLOEXEC) == -1) return -1;
+
     // run command
-    char line[1024] = {0};
+    //char line[1024] = {0};
     size_t len;
-    char cmd_stderr_redir[1024];
+    char cmd_stderr_redir[1024] = {0};
     int r = snprintf(cmd_stderr_redir, sizeof(cmd_stderr_redir), 
                      "%s 2>&1", command);
-    FILE *fp = popen(cmd_stderr_redir, "r");
+    
+    fprintf(stderr, "executing '%s'\n", cmd_stderr_redir);
+        pid_t pid = fork();
+    if (pid == -1) {
+        close(p[0]); close(p[1]);
+        ws_send(ws_fd, OP_TEXT, "error: fork", 11);
+        return -1;
+    }
+    if (pid == 0) {                         /* child */
+        dup2(p[1], STDOUT_FILENO);
+        dup2(p[1], STDERR_FILENO);          /* remove to match popen exactly */
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(p[1]);                            /* parent only reads */
+     /**/
+    /*
+    FILE *fp = popen(command, "r");
     if (fp) {
         // send data as soon as a line is complete
         // TODO what if the first data has no line
@@ -248,20 +292,50 @@ handle_run(int ws_fd, const char *command)
         ws_send(ws_fd, OP_TEXT, "error: fopen", 12);
     }
     pclose(fp);
-    /*
-    char cmd_output[4096*10] = {0};
-    FILE *fp = popen(command, "r");
-    if (fp)
-    {
-        fread(cmd_output, 1, sizeof(cmd_output) - 1, fp);
-        pclose(fp);
-    }
-        fprintf(stdout, "cmd output is '%s'", cmd_output);
-        // return output
-    ws_send(ws_fd, OP_TEXT, cmd_output, strlen(cmd_output));
     */
-    
-    
+    char line[4096];
+    size_t used = 0;
+
+    for (;;) {
+        struct pollfd pfd = { .fd = p[0], .events = POLLIN };
+        int r = poll(&pfd, 1, used ? 100 : -1);
+
+        if (r == -1) { if (errno == EINTR) continue; break; }
+        if (r == 0) {                       /* timeout: send partial line */
+            ws_send(ws_fd, OP_TEXT, line, used);
+            used = 0;
+            continue;
+        }
+
+        ssize_t n = read(p[0], line + used, sizeof line - used);
+        if (n == -1 && errno == EINTR) continue;
+        if (n <= 0) break;                  /* end of output or error */
+        used += (size_t)n;
+
+        char *start = line, *end = line + used, *nl;
+        while ((nl = memchr(start, '\n', (size_t)(end - start)))) {
+            ws_send(ws_fd, OP_TEXT, start, (size_t)(nl - start));
+            start = nl + 1;
+        }
+        used = (size_t)(end - start);
+        memmove(line, start, used);         /* keep the unfinished line */
+
+        if (used == sizeof line) {          /* line longer than buffer */
+            ws_send(ws_fd, OP_TEXT, line, used);
+            used = 0;
+        }
+    }
+    if (used) ws_send(ws_fd, OP_TEXT, line, used);   /* last line without '\n' */
+    close(p[0]);
+
+    int status;
+    while (waitpid(pid, &status, 0) == -1) {
+        if (errno != EINTR) return -1;
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
+        ws_send(ws_fd, OP_TEXT, "error: command not found", 24);
+
+    return 0;
 }
 
 /* Called for every complete (possibly reassembled) data message. */

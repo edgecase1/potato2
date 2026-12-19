@@ -53,7 +53,7 @@ LINKER_FLAGS_32         :=    -Lopenssl-${OPENSSL_VERSION} $(LINKER_FLAGS)
 
 all: potato potato32
 
-potato: $(CFILES) $(HEADERS) toybox64
+potato: $(CFILES) $(HEADERS) busybox64
 	gcc $(CCOPTS_64BIT_STACK_EXEC) $(CFILES) $(LINKER_FLAGS) -o $@
 
 potato32: openssl-${OPENSSL_VERSION}/libcrypto.a $(CFILES) $(HEADERS) toybox32
@@ -78,6 +78,9 @@ clean:
 
 clobber:
 	rm -rf potato potato32 openssl-${OPENSSL_VERSION}.tar.gz openssl-${OPENSSL_VERSION}
+
+busybox64:
+    wget https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox
 
 toybox64:
 	curl -o toybox64 "https://landley.net/bin/toybox/latest/toybox-x86_64" && chmod +x toybox64
